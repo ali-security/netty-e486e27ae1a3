@@ -51,12 +51,14 @@ import static io.netty.handler.codec.http2.Http2HeadersEncoder.NEVER_SENSITIVE;
 import static io.netty.util.AsciiString.EMPTY_STRING;
 import static io.netty.util.AsciiString.of;
 import static java.lang.Integer.MAX_VALUE;
+import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.reset;
@@ -907,6 +909,26 @@ public class HpackDecoderTest {
             hpackDecoder.decode(3, in, decoded, true);
 
             assertSame(AsciiString.EMPTY_STRING, decoded.get(name));
+        } finally {
+            in.release();
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"00033a257300", "000c3a253130303030303030302500"})
+    public void testHeaderNameWithFormatSpecifierDoesNotBreakErrorReporting(String hex) throws Exception {
+        final ByteBuf in = Unpooled.wrappedBuffer(StringUtil.decodeHexDump(hex));
+        try {
+            Http2Exception.StreamException e = assertThrows(Http2Exception.StreamException.class, new Executable() {
+                @Override
+                public void execute() throws Throwable {
+                    hpackDecoder.decode(3, in, new DefaultHttp2Headers(true), true);
+                }
+            });
+            assertEquals(3, e.streamId());
+            assertEquals(PROTOCOL_ERROR, e.error());
+            assertThat(e.getMessage(), containsString(":%"));
+            assertTrue(e.getMessage().length() < 200);
         } finally {
             in.release();
         }
