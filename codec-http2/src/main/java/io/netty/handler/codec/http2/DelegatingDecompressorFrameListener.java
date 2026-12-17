@@ -120,8 +120,17 @@ public class DelegatingDecompressorFrameListener extends Http2FrameListenerDecor
                     // Immediately return the bytes back to the flow controller. ConsumedBytesConverter will convert
                     // from the decompressed amount which the user knows about to the compressed amount which flow
                     // control knows about.
-                    flowController.consumeBytes(stream,
-                            listener.onDataRead(ctx, streamId, buf, padding, decompressedEndOfStream));
+                    try {
+                        flowController.consumeBytes(stream,
+                                listener.onDataRead(ctx, streamId, buf, padding, decompressedEndOfStream));
+                    } catch (Throwable cause) {
+                        // CVE-2026-48043: release the lookahead buffer if delegating the read fails,
+                        // otherwise it leaks (the outer finally only releases the current buf).
+                        if (nextBuf != null) {
+                            nextBuf.release();
+                        }
+                        throw cause;
+                    }
                     if (nextBuf == null) {
                         break;
                     }
